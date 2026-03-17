@@ -1,0 +1,28 @@
+bilibili:
+  sessdata: ""  # 从浏览器Cookie中获取SESSDATA
+
+watch_users:
+  - mid: 12345678
+    name: "UP主名称"
+
+scheduler:
+  interval_minutes: 10
+  max_comments_per_item: 1000
+
+sentiment:
+  fluctuation_threshold: 0.15
+  negative_ratio_threshold: 0.20
+  llm:
+    enabled: false
+    api_key: ""
+    model: "claude-haiku-4-5-20251001"
+    batch_size: 20
+
+notify:
+  webhook:
+    url: ""
+    platform: "wechat"  # wechat | dingtalk | feishu | telegram
+
+web:
+  host: "0.0.0.0"
+  port: 8080

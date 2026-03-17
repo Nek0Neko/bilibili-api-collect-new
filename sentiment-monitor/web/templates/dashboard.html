@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>B站舆情监控</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; color: #333; }
+        .header { background: linear-gradient(135deg, #00a1d6, #0078d4); color: white; padding: 20px 30px; }
+        .header h1 { font-size: 24px; font-weight: 600; }
+        .header p { margin-top: 5px; opacity: 0.8; font-size: 14px; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px; }
+        .card { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+        .card h2 { font-size: 16px; color: #555; margin-bottom: 15px; border-bottom: 2px solid #00a1d6; padding-bottom: 8px; }
+        .full-width { grid-column: 1 / -1; }
+        .item-list { list-style: none; }
+        .item-list li { padding: 12px; border-bottom: 1px solid #eee; cursor: pointer; transition: background 0.2s; display: flex; justify-content: space-between; align-items: center; }
+        .item-list li:hover { background: #f0f8ff; }
+        .item-list li:last-child { border-bottom: none; }
+        .item-title { font-weight: 500; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .item-meta { font-size: 12px; color: #999; margin-left: 10px; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 500; }
+        .badge-positive { background: #e8f5e9; color: #2e7d32; }
+        .badge-negative { background: #fce4ec; color: #c62828; }
+        .badge-neutral { background: #fff3e0; color: #e65100; }
+        .badge-type { background: #e3f2fd; color: #1565c0; }
+        .chart-container { width: 100%; height: 350px; }
+        .notification-item { padding: 10px; border-left: 3px solid #ff5722; margin-bottom: 8px; background: #fff8f5; border-radius: 0 8px 8px 0; }
+        .notification-item .time { font-size: 12px; color: #999; }
+        .notification-item .reason { font-size: 14px; margin-top: 4px; }
+        .comment-item { padding: 10px; border-bottom: 1px solid #f0f0f0; }
+        .comment-item .username { font-weight: 500; color: #00a1d6; }
+        .comment-item .text { margin-top: 4px; font-size: 14px; line-height: 1.5; }
+        .comment-item .meta { font-size: 12px; color: #999; margin-top: 4px; }
+        .score-bar { display: inline-block; width: 60px; height: 8px; border-radius: 4px; background: #eee; overflow: hidden; vertical-align: middle; }
+        .score-bar .fill { height: 100%; border-radius: 4px; }
+        .empty-state { text-align: center; padding: 40px; color: #999; }
+        .stats-row { display: flex; gap: 15px; margin-bottom: 15px; }
+        .stat-box { flex: 1; text-align: center; padding: 15px; background: #f8f9fa; border-radius: 8px; }
+        .stat-box .value { font-size: 24px; font-weight: 600; color: #00a1d6; }
+        .stat-box .label { font-size: 12px; color: #999; margin-top: 4px; }
+        #selected-title { font-size: 14px; color: #00a1d6; margin-bottom: 10px; font-weight: 500; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>B站舆情监控面板</h1>
+        <p>实时监控评论情感趋势，及时发现舆情波动</p>
+    </div>
+
+    <div class="container">
+        <div class="stats-row" id="stats-row">
+            <div class="stat-box"><div class="value" id="stat-items">{{ items|length }}</div><div class="label">监控内容</div></div>
+            <div class="stat-box"><div class="value" id="stat-alerts">{{ notifications|length }}</div><div class="label">近期预警</div></div>
+            <div class="stat-box"><div class="value" id="stat-avg">-</div><div class="label">平均情感分</div></div>
+            <div class="stat-box"><div class="value" id="stat-neg">-</div><div class="label">负面比例</div></div>
+        </div>
+
+        <div class="grid">
+            <div class="card">
+                <h2>监控内容列表</h2>
+                <ul class="item-list" id="item-list">
+                    {% if items %}
+                    {% for item in items %}
+                    <li onclick="selectItem('{{ item.id }}')">
+                        <span class="badge badge-type">{{ item.type }}</span>
+                        <span class="item-title" style="margin-left: 8px;">{{ item.title or item.id }}</span>
+                        <span class="item-meta">mid: {{ item.mid }}</span>
+                    </li>
+                    {% endfor %}
+                    {% else %}
+                    <li class="empty-state">暂无监控内容，等待首次轮询...</li>
+                    {% endif %}
+                </ul>
+            </div>
+
+            <div class="card">
+                <h2>预警通知</h2>
+                {% if notifications %}
+                {% for n in notifications %}
+                <div class="notification-item">
+                    <div class="reason">{{ n.trigger_reason }}</div>
+                    <div class="time">{{ n.title or n.item_id }}</div>
+                </div>
+                {% endfor %}
+                {% else %}
+                <div class="empty-state">暂无预警通知</div>
+                {% endif %}
+            </div>
+
+            <div class="card full-width">
+                <h2>情感趋势</h2>
+                <div id="selected-title">请从左侧列表选择一个内容查看趋势</div>
+                <div id="trend-chart" class="chart-container"></div>
+            </div>
+
+            <div class="card">
+                <h2>情感分布</h2>
+                <div id="pie-chart" class="chart-container"></div>
+            </div>
+
+            <div class="card">
+                <h2>最近评论</h2>
+                <div id="comment-list">
+                    <div class="empty-state">选择内容后显示评论</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let trendChart = echarts.init(document.getElementById('trend-chart'));
+        let pieChart = echarts.init(document.getElementById('pie-chart'));
+
+        window.addEventListener('resize', () => {
+            trendChart.resize();
+            pieChart.resize();
+        });
+
+        async function selectItem(itemId) {
+            document.getElementById('selected-title').textContent = '加载中...';
+
+            // 加载情感趋势
+            const sentRes = await fetch(`/api/sentiment/${itemId}`);
+            const sentData = await sentRes.json();
+            renderTrendChart(sentData.snapshots, itemId);
+
+            // 加载评论
+            const comRes = await fetch(`/api/comments/${itemId}?limit=30`);
+            const comData = await comRes.json();
+            renderComments(comData.comments);
+
+            // 更新饼图
+            if (sentData.snapshots.length > 0) {
+                const latest = sentData.snapshots[sentData.snapshots.length - 1];
+                renderPieChart(latest);
+                document.getElementById('stat-avg').textContent = latest.avg_sentiment.toFixed(3);
+                document.getElementById('stat-neg').textContent = (latest.negative_ratio * 100).toFixed(1) + '%';
+            }
+        }
+
+        function renderTrendChart(snapshots, itemId) {
+            if (!snapshots || snapshots.length === 0) {
+                document.getElementById('selected-title').textContent = `${itemId} - 暂无数据`;
+                return;
+            }
+            document.getElementById('selected-title').textContent = `内容ID: ${itemId}`;
+
+            const times = snapshots.map(s => {
+                const d = new Date(s.snapshot_time * 1000);
+                return `${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;
+            });
+
+            trendChart.setOption({
+                tooltip: { trigger: 'axis' },
+                legend: { data: ['平均情感分', '负面比例', '评论数'] },
+                xAxis: { type: 'category', data: times },
+                yAxis: [
+                    { type: 'value', name: '分数/比例', min: 0, max: 1 },
+                    { type: 'value', name: '评论数' }
+                ],
+                series: [
+                    {
+                        name: '平均情感分', type: 'line', smooth: true,
+                        data: snapshots.map(s => s.avg_sentiment),
+                        lineStyle: { color: '#00a1d6' }, itemStyle: { color: '#00a1d6' }
+                    },
+                    {
+                        name: '负面比例', type: 'line', smooth: true,
+                        data: snapshots.map(s => s.negative_ratio),
+                        lineStyle: { color: '#ff5722' }, itemStyle: { color: '#ff5722' }
+                    },
+                    {
+                        name: '评论数', type: 'bar', yAxisIndex: 1,
+                        data: snapshots.map(s => s.total_comments),
+                        itemStyle: { color: '#e0e0e0' }
+                    }
+                ]
+            });
+        }
+
+        function renderPieChart(snapshot) {
+            const pos = snapshot.positive_ratio || 0;
+            const neg = snapshot.negative_ratio || 0;
+            const neu = Math.max(0, 1 - pos - neg);
+
+            pieChart.setOption({
+                tooltip: { trigger: 'item', formatter: '{b}: {d}%' },
+                series: [{
+                    type: 'pie', radius: ['40%', '70%'],
+                    label: { show: true, formatter: '{b}\n{d}%' },
+                    data: [
+                        { value: pos, name: '正面', itemStyle: { color: '#4caf50' } },
+                        { value: neu, name: '中性', itemStyle: { color: '#ff9800' } },
+                        { value: neg, name: '负面', itemStyle: { color: '#f44336' } },
+                    ]
+                }]
+            });
+        }
+
+        function renderComments(comments) {
+            const container = document.getElementById('comment-list');
+            if (!comments || comments.length === 0) {
+                container.innerHTML = '<div class="empty-state">暂无评论</div>';
+                return;
+            }
+
+            container.innerHTML = comments.map(c => {
+                const score = c.sentiment_score || 0.5;
+                const color = score > 0.6 ? '#4caf50' : score < 0.4 ? '#f44336' : '#ff9800';
+                const label = score > 0.6 ? '正面' : score < 0.4 ? '负面' : '中性';
+                const time = c.ctime ? new Date(c.ctime * 1000).toLocaleString('zh-CN') : '';
+                return `
+                    <div class="comment-item">
+                        <span class="username">${c.username || '匿名'}</span>
+                        <span class="badge" style="background:${color}22;color:${color};margin-left:8px;">${label} ${score.toFixed(2)}</span>
+                        <div class="text">${escapeHtml(c.content || '')}</div>
+                        <div class="meta">${time} | 点赞: ${c.like_count || 0}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // 初始化：如果有内容，自动选择第一个
+        {% if items %}
+        selectItem('{{ items[0].id }}');
+        {% endif %}
+    </script>
+</body>
+</html>
